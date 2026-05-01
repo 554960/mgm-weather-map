@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Türkiye Hava Durumu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  
+  :root {
+    --bg: #f5f7fa;
+    --bg-2: #ffffff;
+    --primary: #2563eb;
+    --primary-light: #3b82f6;
+    --primary-soft: #dbeafe;
+    --accent: #10b981;
+    --text: #0f172a;
+    --text-dim: #64748b;
+    --text-faded: #94a3b8;
+    --border: #e2e8f0;
+    --border-light: #f1f5f9;
+    --shadow: 0 4px 6px -1px rgba(0,0,0,0.06), 0 2px 4px -2px rgba(0,0,0,0.04);
+    --shadow-lg: 0 20px 40px -10px rgba(0,0,0,0.15), 0 8px 16px -4px rgba(0,0,0,0.05);
+    --map-default: #cbd5e1;
+    --map-hover: var(--primary-light);
+    --map-active: var(--primary);
+    --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html, body { height: 100%; }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    background-image: 
+      radial-gradient(circle at 0% 0%, rgba(37,99,235,0.05) 0%, transparent 50%),
+      radial-gradient(circle at 100% 100%, rgba(16,185,129,0.05) 0%, transparent 50%);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Üst kısım: harita */
+  .map-area {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 30px;
+    min-height: 0;
+    transition: padding 0.6s var(--ease-smooth);
+  }
+  .map-area svg {
+    width: 100%;
+    height: 100%;
+    max-width: 1400px;
+    display: block;
+    filter: drop-shadow(0 10px 30px rgba(0,0,0,0.08));
+    transition: transform 0.6s var(--ease-smooth);
+  }
+  .map-area svg path {
+    fill: var(--map-default) !important;
+    stroke: var(--bg-2);
+    stroke-width: 0.5;
+    cursor: pointer;
+    transition: fill 0.2s ease;
+  }
+  .map-area svg path:hover { fill: var(--map-hover) !important; }
+  .map-area svg path.active { fill: var(--map-active) !important; }
+  .map-area svg text { display: none; }
+
+  .loading-screen {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--text-dim);
+    font-size: 14px;
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid var(--border);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed;
+    background: var(--text);
+    color: white;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    box-shadow: var(--shadow-lg);
+  }
+  .tooltip.show { opacity: 1; }
+
+  /* Alt bilgi paneli */
+  .info-bar {
+    background: var(--bg-2);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -10px 30px -10px rgba(0,0,0,0.08);
+    max-height: 0;
+    overflow: hidden;
+    padding: 0 30px;
+    transition: max-height 0.6s var(--ease-smooth), padding 0.6s var(--ease-smooth);
+  }
+  .info-bar.open {
+    max-height: 50vh;
+    padding: 18px 30px;
+    overflow-y: auto;
+  }
+
+  .info-content {
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+
+  /* Üst satır: anlık veri */
+  .current-row {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-light);
+  }
+
+  .current-main {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-right: 24px;
+    border-right: 1px solid var(--border-light);
+  }
+  .current-icon {
+    font-size: 56px;
+    line-height: 1;
+    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.1));
+    animation: bob 4s ease-in-out infinite;
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+  }
+  .current-temp {
+    font-size: 42px;
+    font-weight: 200;
+    letter-spacing: -2px;
+    line-height: 1;
+  }
+  .current-temp-unit {
+    font-size: 18px;
+    color: var(--text-dim);
+    margin-left: 2px;
+    font-weight: 400;
+  }
+  .current-city-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .current-city {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .current-desc {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .current-details {
+    display: flex;
+    gap: 28px;
+    flex: 1;
+  }
+  .detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .detail-label {
+    font-size: 10px;
+    color: var(--text-faded);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    font-weight: 600;
+  }
+  .detail-value {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+  }
+  .detail-value .unit {
+    font-size: 12px;
+    color: var(--text-dim);
+    font-weight: 500;
+    margin-left: 2px;
+  }
+  .ruzgar-ok {
+    display: inline-block;
+    transition: transform 0.4s ease;
+    color: var(--primary);
+    margin-right: 4px;
+  }
+
+  .current-date {
+    font-size: 11px;
+    color: var(--text-faded);
+    padding-left: 24px;
+    border-left: 1px solid var(--border-light);
+    white-space: nowrap;
+  }
+
+  .close-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+    transition: all 0.3s ease;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .close-btn:hover {
+    background: var(--border);
+    color: var(--text);
+    transform: rotate(90deg);
+  }
+
+  /* 5 Günlük tahmin */
+  .forecast-section {
+    padding-top: 16px;
+  }
+  .forecast-title {
+    font-size: 11px;
+    color: var(--text-faded);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+  .forecast-day {
+    background: var(--bg);
+    border: 1px solid var(--border-light);
+    border-radius: 12px;
+    padding: 12px 10px;
+    text-align: center;
+    transition: all 0.2s ease;
+    cursor: default;
+  }
+  .forecast-day:hover {
+    border-color: var(--primary-soft);
+    background: #fafbff;
+    transform: translateY(-2px);
+  }
+  .forecast-day-name {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .forecast-day-date {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .forecast-day-icon {
+    font-size: 36px;
+    margin: 8px 0 6px;
+    line-height: 1;
+  }
+  .forecast-day-temps {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .forecast-day-max {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .forecast-day-min {
+    font-size: 13px;
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+  .forecast-day-desc {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: 4px;
+    text-transform: capitalize;
+    min-height: 14px;
+  }
+
+  .info-loading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-dim);
+    font-size: 14px;
+    padding: 16px 0;
+  }
+
+  .error-msg {
+    color: #dc2626;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 16px 0;
+  }
+
+  .fade-in { animation: fadeIn 0.5s var(--ease-smooth); }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Mobile */
+  @media (max-width: 768px) {
+    .map-area { padding: 12px; }
+    .info-bar { padding: 0 16px; max-height: 0; }
+    .info-bar.open { padding: 16px; max-height: 70vh; }
+    .current-row {
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .current-main {
+      border-right: none;
+      padding-right: 0;
+      width: 100%;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .current-details {
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .current-date {
+      border-left: none;
+      padding-left: 0;
+      width: 100%;
+    }
+    .current-temp { font-size: 36px; }
+    .current-icon { font-size: 48px; }
+    
+    .forecast-grid {
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+    }
+    .forecast-day { padding: 10px 6px; }
+    .forecast-day-icon { font-size: 28px; }
+  }
+  @media (max-width: 480px) {
+    .forecast-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="mapContainer" class="map-area">
+  <div class="loading-screen">
+    <div class="spinner"></div>
+    <div>Harita yükleniyor...</div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<div class="info-bar" id="infoBar">
+  <div id="result"></div>
+</div>
+
+<script>
+const hadiseEmoji = {
+  "A": "☀️", "AB": "🌤️", "PB": "⛅", "CB": "☁️",
+  "HY": "🌦️", "Y": "🌧️", "KY": "⛈️", "KKY": "🌧️",
+  "SAG": "🌦️", "SY": "🌨️", "K": "❄️", "YK": "❄️",
+  "HKY": "❄️", "KYG": "⛈️", "DNM": "🌫️",
+  "PUS": "🌫️", "SIS": "🌫️", "GSY": "⛈️",
+  "R": "🌧️",
+  "HSY": "🌦️", "OSY": "🌧️", "KSY": "⛈️",
+  "B": "☁️", "BSY": "🌦️", "OY": "🌧️",
+  "KAS": "🌨️", "KKS": "❄️",
+  // YENİ EKLENENLER
+  "HHY": "🌦️",   // Hafif Hafif Yağışlı (çisenti)
+  "KGY": "⛈️"    // Kuvvetli Gök Gürültülü Yağış
+};
+
+const hadiseAd = {
+  "A": "Açık", "AB": "Az Bulutlu", "PB": "Parçalı Bulutlu",
+  "CB": "Çok Bulutlu", "HY": "Hafif Yağmurlu", "Y": "Yağmurlu",
+  "KY": "Kuvvetli Yağmurlu", "KKY": "Kısa Süreli Yağmur",
+  "SAG": "Sağanak Yağışlı", "SY": "Sulu Kar", "K": "Kar",
+  "YK": "Yoğun Kar", "HKY": "Hafif Kar Yağışlı",
+  "KYG": "Kuvvetli Yağmur ve Gök Gürültülü",
+  "DNM": "Dolu", "PUS": "Puslu", "SIS": "Sisli",
+  "GSY": "Gök Gürültülü Sağanak Yağışlı",
+  "R": "Yağmurlu",
+  "HSY": "Hafif Sağanak Yağışlı",
+  "OSY": "Orta Sağanak Yağışlı",
+  "KSY": "Kuvvetli Sağanak Yağışlı",
+  "B": "Bulutlu",
+  "BSY": "Bulutlu Sağanak Yağışlı",
+  "OY": "Orta Yağmurlu",
+  "KAS": "Karla Karışık Sağanak",
+  "KKS": "Kuvvetli Karla Karışık",
+  // YENİ EKLENENLER
+  "HHY": "Çok Hafif Yağışlı",
+  "KGY": "Kuvvetli Gök Gürültülü Yağmur"
+};
+
+const ilDuzeltme = {
+  "Adana": "Adana", "Adiyaman": "Adıyaman", "Afyonkarahisar": "Afyonkarahisar",
+  "Agri": "Ağrı", "Amasya": "Amasya", "Ankara": "Ankara", "Antalya": "Antalya",
+  "Artvin": "Artvin", "Aydin": "Aydın", "Balikesir": "Balıkesir",
+  "Bilecik": "Bilecik", "Bingöl": "Bingöl", "Bitlis": "Bitlis", "Bolu": "Bolu",
+  "Burdur": "Burdur", "Bursa": "Bursa", "Çanakkale": "Çanakkale",
+  "Çankiri": "Çankırı", "Çorum": "Çorum", "Denizli": "Denizli",
+  "Diyarbakir": "Diyarbakır", "Edirne": "Edirne", "Elazig": "Elazığ",
+  "Erzincan": "Erzincan", "Erzurum": "Erzurum", "Eskisehir": "Eskişehir",
+  "Gaziantep": "Gaziantep", "Giresun": "Giresun", "Gümüshane": "Gümüşhane",
+  "Hakkari": "Hakkâri", "Hatay": "Hatay", "Isparta": "Isparta",
+  "Mersin": "Mersin", "Istanbul": "İstanbul", "Izmir": "İzmir",
+  "K. Maras": "Kahramanmaraş", "Karaman": "Karaman", "Kars": "Kars",
+  "Kastamonu": "Kastamonu", "Kayseri": "Kayseri", "Kinkkale": "Kırıkkale",
+  "Kirklareli": "Kırklareli", "Kirsehir": "Kırşehir", "Kocaeli": "Kocaeli",
+  "Konya": "Konya", "Kütahya": "Kütahya", "Malatya": "Malatya",
+  "Manisa": "Manisa", "Mardin": "Mardin", "Mugla": "Muğla", "Mus": "Muş",
+  "Nevsehir": "Nevşehir", "Nigde": "Niğde", "Ordu": "Ordu", "Rize": "Rize",
+  "Sakarya": "Sakarya", "Samsun": "Samsun", "Sanliurfa": "Şanlıurfa",
+  "Siirt": "Siirt", "Sinop": "Sinop", "Sirnak": "Şırnak", "Sivas": "Sivas",
+  "Tekirdag": "Tekirdağ", "Tokat": "Tokat", "Trabzon": "Trabzon",
+  "Tunceli": "Tunceli", "Usak": "Uşak", "Van": "Van", "Yozgat": "Yozgat",
+  "Zinguldak": "Zonguldak", "Aksaray": "Aksaray", "Bayburt": "Bayburt",
+  "Karabük": "Karabük", "Kilis": "Kilis", "Osmaniye": "Osmaniye",
+  "Düzce": "Düzce", "Bartın": "Bartın", "Yalova": "Yalova",
+  "Iğdır": "Iğdır", "Ardahan": "Ardahan", "Batman": "Batman"
+};
+
+const goster = (v, ondalik = 1) => {
+  if (v === null || v === undefined) return "—";
+  const sayi = Number(v);
+  if (!isNaN(sayi)) return Number.isInteger(sayi) ? sayi : sayi.toFixed(ondalik);
+  return v;
+};
+
+function ruzgarOku(derece) {
+  if (derece === null || derece === undefined) return "";
+  return `<span class="ruzgar-ok" style="transform: rotate(${derece}deg)">⬇</span>`;
+}
+
+function tarihiBicimlendir(isoTarih) {
+  if (!isoTarih) return "";
+  const d = new Date(isoTarih);
+  return d.toLocaleString("tr-TR", {
+    day: "2-digit", month: "long",
+    hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function gunAdi(isoTarih, indexAfterToday) {
+  if (indexAfterToday === 0) return "Yarın";
+  const d = new Date(isoTarih);
+  return d.toLocaleDateString("tr-TR", { weekday: "short" });
+}
+
+function gunTarih(isoTarih) {
+  const d = new Date(isoTarih);
+  return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+}
+
+function pathtenIlAdi(path) {
+  const desc = path.querySelector("desc");
+  if (!desc) return null;
+  for (let child of desc.children) {
+    if (child.tagName.toLowerCase() === "name") {
+      const ad = child.textContent.trim();
+      if (!ad || ad === "NULL") return null;
+      return ilDuzeltme[ad] || ad;
+    }
+  }
+  return null;
+}
+
+function closeInfo() {
+  document.getElementById("infoBar").classList.remove("open");
+  document.querySelectorAll("#mapContainer svg path").forEach(p => p.classList.remove("active"));
+}
+
+async function loadMap() {
+  try {
+    const res = await fetch("/turkiye.svg");
+    if (!res.ok) throw new Error("Harita dosyası bulunamadı");
+    const svg = await res.text();
+    document.getElementById("mapContainer").innerHTML = svg;
+
+    const svgEl = document.querySelector("#mapContainer svg");
+    if (svgEl) {
+      svgEl.removeAttribute("width");
+      svgEl.removeAttribute("height");
+      svgEl.setAttribute("viewBox", "0 0 700 320");
+      svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    }
+
+    const paths = document.querySelectorAll("#mapContainer svg path");
+    const tooltip = document.getElementById("tooltip");
+
+    paths.forEach(path => {
+      const ilAdi = pathtenIlAdi(path);
+      if (!ilAdi) return;
+
+      path.style.cursor = "pointer";
+
+      path.addEventListener("click", () => {
+        document.querySelectorAll("#mapContainer svg path").forEach(p => p.classList.remove("active"));
+        path.classList.add("active");
+        getWeather(ilAdi);
+      });
+
+      path.addEventListener("mousemove", e => {
+        tooltip.textContent = ilAdi;
+        tooltip.style.left = (e.clientX + 12) + "px";
+        tooltip.style.top = (e.clientY + 12) + "px";
+        tooltip.classList.add("show");
+      });
+      path.addEventListener("mouseleave", () => {
+        tooltip.classList.remove("show");
+      });
+    });
+  } catch (err) {
+    document.getElementById("mapContainer").innerHTML = 
+      `<div class="loading-screen" style="color: #dc2626;">⚠️ ${err.message}</div>`;
+    console.error(err);
+  }
+}
+
+async function getWeather(city) {
+  const result = document.getElementById("result");
+  const infoBar = document.getElementById("infoBar");
+
+  infoBar.classList.add("open");
+
+  result.innerHTML = `
+    <div class="info-content">
+      <div class="info-loading">
+        <div class="spinner"></div>
+        <div>${city} için veriler getiriliyor...</div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const [havaRes, tahminRes] = await Promise.all([
+      fetch(`/api/hava/${encodeURIComponent(city)}`),
+      fetch(`/api/tahmin/${encodeURIComponent(city)}`)
+    ]);
+
+    const data = await havaRes.json();
+    if (!havaRes.ok) throw new Error(data.error || "Hata");
+
+    const tahmin = tahminRes.ok ? await tahminRes.json() : null;
+
+    const emoji = hadiseEmoji[data.durum] || "🌡️";
+    const durumAd = hadiseAd[data.durum] || data.durum || "—";
+
+    let forecastHtml = "";
+    if (tahmin && tahmin.gunler && tahmin.gunler.length > 1) {
+      const gelecekGunler = tahmin.gunler.slice(1);
+      forecastHtml = `
+        <div class="forecast-section">
+          <div class="forecast-title">📅 5 Günlük Tahmin</div>
+          <div class="forecast-grid">
+            ${gelecekGunler.map((g, i) => `
+              <div class="forecast-day">
+                <div class="forecast-day-name">${gunAdi(g.tarih, i)}</div>
+                <div class="forecast-day-date">${gunTarih(g.tarih)}</div>
+                <div class="forecast-day-icon">${hadiseEmoji[g.durum] || "🌡️"}</div>
+                <div class="forecast-day-temps">
+                  <span class="forecast-day-max">${goster(g.max)}°</span>
+                  <span class="forecast-day-min">${goster(g.min)}°</span>
+                </div>
+                <div class="forecast-day-desc">${hadiseAd[g.durum] || ""}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    result.innerHTML = `
+      <div class="info-content fade-in">
+        <div class="current-row">
+          <div class="current-main">
+            <div class="current-icon">${emoji}</div>
+            <div>
+              <div>
+                <span class="current-temp">${goster(data.sicaklik)}</span><span class="current-temp-unit">°C</span>
+              </div>
+              <div class="current-city-row">
+                <span class="current-city">${data.sehir}</span>
+                <span class="current-desc">${durumAd}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="current-details">
+            <div class="detail-item">
+              <div class="detail-label">🌡️ Hissedilen</div>
+              <div class="detail-value">${goster(data.hissedilen)}<span class="unit">°C</span></div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">💧 Nem</div>
+              <div class="detail-value">${goster(data.nem)}<span class="unit">%</span></div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">💨 Rüzgar</div>
+              <div class="detail-value">${ruzgarOku(data.ruzgarYon)}${goster(data.ruzgarHiz)}<span class="unit">km/s</span></div>
+            </div>
+            <div class="detail-item">
+              <div class="detail-label">📊 Basınç</div>
+              <div class="detail-value">${goster(data.basinc)}<span class="unit">hPa</span></div>
+            </div>
+          </div>
+
+          <div class="current-date">🕒 ${tarihiBicimlendir(data.tarih)}</div>
+
+          <button class="close-btn" onclick="closeInfo()">✕</button>
+        </div>
+
+        ${forecastHtml}
+      </div>
+    `;
+  } catch (err) {
+    result.innerHTML = `
+      <div class="info-content">
+        <div class="current-row">
+          <div class="error-msg">❌ ${err.message}</div>
+          <button class="close-btn" onclick="closeInfo()" style="margin-left: auto;">✕</button>
+        </div>
+      </div>
+    `;
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeInfo();
+});
+
+loadMap();
+</script>
+</body>
+</html>
